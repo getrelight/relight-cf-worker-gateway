@@ -1,0 +1,17 @@
+# Local development / tests. Never commit .dev.vars.
+#   cp .dev.vars.example .dev.vars
+#
+# Production: npx wrangler secret put <NAME>
+# (same keys — values stay in Cloudflare, not in git)
+
+PORTAL_API_URL=https://portal.example.com/api/gateway/config
+AZURE_TENANT_ID=
+AZURE_CLIENT_ID=
+AZURE_CLIENT_SECRET=
+GATEWAY_ORIGIN=https://gateway.example.com
+GATEWAY_SECRET=
+SESSION_SECRET=
+PORTAL_API_TOKEN=
+
+# Optional non-secret override (also in wrangler.jsonc vars):
+# CONFIG_CACHE_TTL=60

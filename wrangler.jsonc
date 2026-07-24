@@ -1,0 +1,47 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "relight-cf-worker-gateway",
+	"main": "src/index.ts",
+	"compatibility_date": "2026-04-15",
+	"observability": {
+		"enabled": true
+	},
+	"upload_source_maps": true,
+	"compatibility_flags": [
+		"nodejs_compat"
+	],
+	// Safe defaults only — do NOT put env-specific IDs/URLs here.
+	// Anything listed below as a secret would be overwritten by a matching `vars` key on deploy.
+	"vars": {
+		"CONFIG_CACHE_TTL": "60"
+	},
+	// Names only (no values). Set per environment:
+	//   npx wrangler secret put <NAME>
+	// Local: copy .dev.vars.example → .dev.vars
+	"secrets": {
+		"required": [
+			"PORTAL_API_URL",
+			"AZURE_TENANT_ID",
+			"AZURE_CLIENT_ID",
+			"AZURE_CLIENT_SECRET",
+			"GATEWAY_ORIGIN",
+			"GATEWAY_SECRET",
+			"SESSION_SECRET",
+			"PORTAL_API_TOKEN"
+		]
+	},
+	// KV binding ID is NOT a secret — it's an account resource reference.
+	// Create once, paste your id here (fork-local; don't commit real ids upstream):
+	//   npx wrangler kv namespace create CONFIG_CACHE
+	// Deploy uses this id; dashboard KV bindings are overwritten by this config on deploy.
+	// Local `wrangler dev` / vitest use Miniflare's simulated KV (placeholder id is fine).
+	"kv_namespaces": [
+		{
+			"binding": "CONFIG_CACHE",
+			"id": "<your-kv-namespace-id>"
+		}
+	],
+	// Routes are managed via CF API (portal adds per-app routes on deploy).
+	// Do not declare "routes" here — wrangler would overwrite remote routes on every deploy.
+	"workers_dev": false
+}
