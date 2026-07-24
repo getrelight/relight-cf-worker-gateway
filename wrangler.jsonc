@@ -41,6 +41,7 @@
 			"id": "<your-kv-namespace-id>"
 		}
 	],
+	"preview_urls": false,
 	// Routes are managed via CF API (portal adds per-app routes on deploy).
 	// Do not declare "routes" here — wrangler would overwrite remote routes on every deploy.
 	"workers_dev": false
