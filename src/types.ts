@@ -21,6 +21,7 @@ export interface SessionData {
 	email: string;
 	name: string;
 	groups: string[];
+	groups_overage?: boolean;
 }
 
 export interface PkceState {
@@ -33,6 +34,7 @@ export interface CrossDomainToken {
 	email: string;
 	name: string;
 	groups: string[];
+	groups_overage?: boolean;
 	returnUrl: string;
 }
 
