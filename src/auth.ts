@@ -1,5 +1,6 @@
 import { jwtVerify, createRemoteJWKSet, EncryptJWT, jwtDecrypt } from 'jose';
-import type { GatewayEnv, SessionData, PkceState, CrossDomainToken } from './types';
+import type { GatewayEnv, SessionData, PkceState, CrossDomainToken, RouteConfig } from './types';
+import { getGatewayConfig } from './config';
 
 const SESSION_COOKIE = '_gw_session';
 const PKCE_COOKIE = '_gw_pkce';
@@ -266,10 +267,12 @@ export async function handleCallback(request: Request, env: GatewayEnv): Promise
 	}
 
 	const email = (payload.email || payload.preferred_username || '') as string;
-	const groups = [...((payload.groups || []) as string[]), ...((payload.roles || []) as string[])];
+	const extracted = extractGroups(payload);
+	const groups = await resolveSessionGroups(extracted.groups, env);
 	const name = (payload.name || '') as string;
 
 	const session: SessionData = { email, name, groups };
+	if (extracted.overage) session.groups_overage = true;
 	const sessionCookie = await encryptPayload(session as unknown as Record<string, unknown>, env.SESSION_SECRET, SESSION_TTL);
 
 	const returnUrl = pkce.returnUrl || '/';
@@ -279,11 +282,9 @@ export async function handleCallback(request: Request, env: GatewayEnv): Promise
 
 	if (isExternalReturn) {
 		// Return URL is on a different domain — issue a one-time token
-		const xToken = await encryptPayload(
-			{ email, name, groups, returnUrl } as unknown as Record<string, unknown>,
-			env.SESSION_SECRET,
-			XDOMAIN_TOKEN_TTL,
-		);
+		const xTokenPayload: Record<string, unknown> = { email, name, groups, returnUrl };
+		if (extracted.overage) xTokenPayload.groups_overage = true;
+		const xToken = await encryptPayload(xTokenPayload, env.SESSION_SECRET, XDOMAIN_TOKEN_TTL);
 
 		const targetUrl = new URL(returnUrl);
 		const verifyUrl = `${targetUrl.origin}/_gateway/verify?token=${encodeURIComponent(xToken)}`;
@@ -322,6 +323,7 @@ export async function handleVerify(request: Request, env: GatewayEnv): Promise<R
 	}
 
 	const session: SessionData = { email: data.email, name: data.name, groups: data.groups };
+	if (data.groups_overage) session.groups_overage = true;
 	const sessionCookie = await encryptPayload(session as unknown as Record<string, unknown>, env.SESSION_SECRET, SESSION_TTL);
 
 	const returnPath = new URL(data.returnUrl).pathname + new URL(data.returnUrl).search || '/';
@@ -344,6 +346,59 @@ export async function handleLogout(request: Request, env: GatewayEnv): Promise<R
 	const response = new Response(null, { status: 302, headers: { Location: logoutUrl } });
 	response.headers.append('Set-Cookie', setCookie(SESSION_COOKIE, '', 0));
 	return response;
+}
+
+// ---------------------------------------------------------------------------
+// Group claims
+// ---------------------------------------------------------------------------
+
+function stringList(value: unknown): string[] {
+	if (!Array.isArray(value)) return [];
+	return value.filter((item): item is string => typeof item === 'string');
+}
+
+export function extractGroups(payload: Record<string, unknown>): { groups: string[]; overage: boolean } {
+	const groupsClaim = payload.groups;
+	const groups = [...stringList(groupsClaim), ...stringList(payload.roles)];
+
+	const hasGroupsClaim = Array.isArray(groupsClaim);
+	const claimNames = payload._claim_names;
+	const hasClaimNamesGroups =
+		typeof claimNames === 'object' && claimNames !== null && 'groups' in (claimNames as Record<string, unknown>);
+	const hasHasgroups = payload.hasgroups === true || payload.hasgroups === 'true';
+	const overage = !hasGroupsClaim && (hasHasgroups || hasClaimNamesGroups);
+
+	return { groups, overage };
+}
+
+export function collectRequiredGroups(routes: RouteConfig[]): string[] {
+	const seen = new Set<string>();
+	const required: string[] = [];
+	for (const route of routes) {
+		for (const group of route.required_groups ?? []) {
+			const key = group.toLowerCase();
+			if (seen.has(key)) continue;
+			seen.add(key);
+			required.push(group);
+		}
+	}
+	return required;
+}
+
+export function filterSessionGroups(userGroups: string[], configuredGroups: string[]): string[] {
+	if (configuredGroups.length === 0) return [];
+	const allowed = new Set(configuredGroups.map((group) => group.toLowerCase()));
+	return userGroups.filter((group) => allowed.has(group.toLowerCase()));
+}
+
+async function resolveSessionGroups(userGroups: string[], env: GatewayEnv): Promise<string[]> {
+	try {
+		const config = await getGatewayConfig(env);
+		return filterSessionGroups(userGroups, collectRequiredGroups(config.routes));
+	} catch (err) {
+		console.error('Failed to filter session groups from gateway config:', err);
+		return userGroups;
+	}
 }
 
 // ---------------------------------------------------------------------------
